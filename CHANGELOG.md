@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3 — 2026-12-13
+
+- Translate English into Simplified Chinese by default across CLI and skill modes.
+- Select direction independently on every turn and reserve polishing for explicit requests.
+- Add a reverse-direction question to the live benchmark.
+
 ## 0.6.2 — 2026-12-13
 
 - Added personal Codex HTTPS mode, session model selection and compact fast prompts.
