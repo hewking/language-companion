@@ -1,6 +1,20 @@
-# Language Companion 0.6.3
+# Language Companion 0.6.4
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
+
+## Company Claude Code
+
+From a trusted directory where your company Claude Code already works, run the absolute path to this checkout's lc followed by work. For example, if cloned under your home directory, use `~/language-companion/lc work`. Requires python3 and a claude executable on PATH. No build or installation. Shell aliases are not executables.
+
+This mode uses Claude Code in the caller's directory, with its existing model, authentication, environment, managed settings, project instructions and hooks. Use only with an approved configuration. It never selects Codex, overrides endpoints or calls a gateway directly. It cannot verify the destination configured by the host. Do not use --personal on a company computer.
+
+Two fictional PR messages test both directions and time the first and second replies. They remain in the warm conversation. Slow results do not prevent use. Type drafts after Ready. /new resets context, /clip explicitly uses the clipboard and /quit exits. Optional --copy writes translated replies automatically. No local cards by default. Add --learn only if local card storage is approved. Existing host retention policies and hooks still apply. Each turn has a 30-second timeout. Never grant new permissions for this demo.
+
+### Fallback
+
+If noninteractive streaming is unavailable, use /translator session fast in an approved Claude Code session where the skill is installed. Otherwise paste this once in a fresh approved session:
+
+> Until I say stop, translate every English message into Simplified Chinese and every Chinese message into concise workplace English. Detect the main language each turn. Use prior context for terminology and references. Preserve identifiers, dates and uncertainty. Translate questions without answering them. Only polish English when prefixed with /polish. Output just the translation. No tools or file writes.
 
 ## Translation direction
 

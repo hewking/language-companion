@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4 — 2026-12-13
+
+- Added work mode pinned to the existing Claude Code executable and caller directory.
+- Test English reading and Chinese replies in the same session before interactive use.
+- Keep card storage opt-in for work. Added a no-install fallback prompt.
+
 ## 0.6.3 — 2026-12-13
 
 - Translate English into Simplified Chinese by default across CLI and skill modes.

@@ -198,7 +198,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.6.3 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.6.4 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -259,7 +259,11 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
 
     def connect():
         return Conversation(
-            args.provider, rules, personal=args.personal, model=args.model
+            args.provider,
+            rules,
+            personal=args.personal,
+            model=args.model,
+            work=args.draft == "work",
         )
 
     host = None
@@ -267,7 +271,30 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
     times = []
     correct = True
     try:
-        if args.warm:
+        if args.draft == "work":
+            print(
+                "Claude Code · current directory · testing with fictional drafts…",
+                file=sys.stderr,
+            )
+            for label, probe, pattern, limit in [
+                ("EN → ZH", "Could you review the PR by Friday?", r"[一-鿿]", 10),
+                ("ZH → EN", "好的，我周五会看这个 PR。", r"(?i)friday", 5),
+            ]:
+                start = time.monotonic()
+                if host is None:
+                    host = connect()
+                translated, _ = parse_reply(host.ask(probe))
+                elapsed = time.monotonic() - start
+                if not re.search(pattern, translated):
+                    raise RuntimeError(f"{label} language check failed.")
+                status = "OK" if elapsed < limit else "SLOW"
+                print(
+                    f"{status} {label} {elapsed:.2f}s · {translated}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            print("Ready · /clip · /new · /quit", file=sys.stderr)
+        elif args.warm:
             start = time.monotonic()
             print("Warming up with a synthetic greeting…", file=sys.stderr)
             host = connect()
@@ -338,7 +365,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Translate a draft or run session, bench, today, daily, weekly, clip, doctor, hook-config."
+        description="Translate a draft or run work, session, bench, today, daily, weekly, clip, doctor, hook-config."
     )
     parser.add_argument("draft", nargs="?")
     parser.add_argument("--fast", action="store_true", help="Skip card storage")
@@ -377,7 +404,35 @@ def main():
         action="store_true",
         help="Explicitly polish English instead of translating",
     )
+    parser.add_argument(
+        "--learn", action="store_true", help="work only: allow local expression cards"
+    )
     args = parser.parse_args()
+    if args.draft == "work":
+        if (
+            args.provider == "codex"
+            or args.personal
+            or args.model
+            or args.live
+            or args.polish
+            or (args.learn and args.fast)
+        ):
+            parser.error("work uses only your existing Claude Code setup")
+        if not shutil.which("claude"):
+            sys.exit(
+                "claude executable missing from PATH. Use your usual Claude Code session."
+            )
+        args.provider = "claude"
+        args.fast = not args.learn
+        try:
+            return session(args)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            detail = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+            sys.exit(
+                f"Claude work mode stopped ({detail}). No provider switch. In your approved Claude session use /translator session fast if available, or paste the fallback from README."
+            )
+    if args.learn:
+        parser.error("--learn is for work only")
     if args.personal or args.model:
         if args.draft not in ("session", "bench") or args.provider == "claude":
             parser.error("Use session or bench with Codex for --personal or --model")

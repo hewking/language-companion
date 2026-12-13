@@ -9,7 +9,10 @@ import time
 
 
 class Conversation:
-    def __init__(self, provider, rules, *, personal=False, model=None):
+    def __init__(self, provider, rules, *, personal=False, model=None, work=False):
+        if work and (provider != "claude" or personal or model):
+            raise ValueError("Work mode requires configured Claude Code")
+        self.work = work
         self.provider = provider
         self.rules = rules
         self.seq = 0
@@ -51,7 +54,7 @@ class Conversation:
             cmd.extend(["-c", "model=" + json.dumps(model)])
         self.proc = subprocess.Popen(
             cmd,
-            cwd=self.workspace.name,
+            cwd=None if work else self.workspace.name,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -96,7 +99,7 @@ class Conversation:
                 return event["result"]
 
     def ask(self, draft):
-        self.deadline = time.monotonic() + 180
+        self.deadline = time.monotonic() + (30 if self.work else 180)
         text = json.dumps({"draft": draft}, ensure_ascii=False)
         if self.provider == "claude":
             self.send({"type": "user", "message": {"role": "user", "content": text}})
@@ -111,7 +114,7 @@ class Conversation:
         if not self.seq:
             self.rpc(
                 "initialize",
-                {"clientInfo": {"name": "language_companion", "version": "0.6.3"}},
+                {"clientInfo": {"name": "language_companion", "version": "0.6.4"}},
             )
             self.send({"method": "initialized"})
             self.thread = self.rpc(

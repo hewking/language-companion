@@ -72,3 +72,44 @@ class Sessions(unittest.TestCase):
                 self.assertEqual("supports_websockets=false" in command, personal)
                 self.assertIn("gpt-6.2-sol", command)
                 host.close()
+
+    def test_work_pins_claude_and_keeps_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "claude"
+            fake.write_text(
+                FAKE.replace(
+                    "count=0",
+                    "import os\nassert os.getcwd()==os.environ['EXPECTED']\ncount=0",
+                ).replace(
+                    "str(count)", "['请周五审核','Friday works','第三条'][count-1]"
+                )
+            )
+            fake.chmod(0o700)
+            command = [str(Path("lc").resolve()), "work"]
+            env = dict(
+                os.environ,
+                PATH=tmp + os.pathsep + os.environ["PATH"],
+                EXPECTED=str(Path(tmp).resolve()),
+            )
+            result = subprocess.run(
+                command,
+                cwd=tmp,
+                env=env,
+                text=True,
+                input="Third\n/quit\n",
+                capture_output=True,
+                timeout=8,
+                check=True,
+            )
+            self.assertEqual(result.stdout.strip(), "第三条")
+            self.assertIn("Ready", result.stderr)
+            for flag in (["--personal"], ["--provider", "codex"]):
+                result = subprocess.run(
+                    command + flag,
+                    check=False,
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
+                    timeout=5,
+                )
+                self.assertNotEqual(result.returncode, 0)
