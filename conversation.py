@@ -9,7 +9,7 @@ import time
 
 
 class Conversation:
-    def __init__(self, provider, rules):
+    def __init__(self, provider, rules, *, personal=False, model=None):
         self.provider = provider
         self.rules = rules
         self.seq = 0
@@ -34,6 +34,21 @@ class Conversation:
                 rules,
             ]
         )
+        if personal:
+            # Only for an explicitly selected personal ChatGPT login.
+            # Do not change the user's default provider or persist configuration.
+            cmd.extend(
+                [
+                    "-c",
+                    'model_provider="lc_http"',
+                    "-c",
+                    'model_providers.lc_http={name="OpenAI",wire_api="responses",requires_openai_auth=true,supports_websockets=false}',
+                    "-c",
+                    'model_reasoning_effort="low"',
+                ]
+            )
+        if model:
+            cmd.extend(["-c", "model=" + json.dumps(model)])
         self.proc = subprocess.Popen(
             cmd,
             cwd=self.workspace.name,
@@ -96,7 +111,7 @@ class Conversation:
         if not self.seq:
             self.rpc(
                 "initialize",
-                {"clientInfo": {"name": "language_companion", "version": "0.6.1"}},
+                {"clientInfo": {"name": "language_companion", "version": "0.6.2"}},
             )
             self.send({"method": "initialized"})
             self.thread = self.rpc(

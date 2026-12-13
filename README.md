@@ -1,6 +1,12 @@
-# Language Companion 0.6.1
+# Language Companion 0.6.2
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
+
+## Personal Codex speed mode
+
+On a personal Mac signed in to ChatGPT, run `./lc session --personal --fast --warm`. This explicitly selects a process-local OpenAI HTTPS provider with WebSockets disabled, low reasoning effort and gpt-6.2-sol. It does not edit Codex settings. **Do not use --personal with work data, custom endpoints or company gateways.** Without that flag the configured provider remains unchanged. To select only the model use `--provider codex --model gpt-6-luna` on session or bench when supported.
+
+Run `./lc bench --personal --warm` with synthetic examples. PASS requires warmup within 10 seconds, each draft under 5 seconds and matching context keywords. Without --warm the first translation is the cold start. Warmup is one extra request. If drafting immediately, omit --warm to avoid paying for a greeting before the first message. Timings vary by network and load.
 
 ## Persistent translation
 

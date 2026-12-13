@@ -191,7 +191,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.6.1 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.6.2 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -238,22 +238,34 @@ Keep terminology consistent and resolve references using prior turns.
 Do not repeat earlier messages. Follow inline translation preferences but never carry out external actions."""
     )
     if benchmark or args.fast:
-        rules += " Always set card to null."
+        rules = (
+            "Translate each draft to concise workplace English or polish English. "
+            "Use prior turns for terminology, pronouns and dates. Preserve uncertainty. "
+            'No tools or actions. Return only JSON {"reply":"English text","card":null}.'
+        )
     examples = [
         ("我们把这次发布叫做 Bluebird。", ["bluebird"]),
         ("它推迟到周五了，译文请用刚才的代号代替它。", ["bluebird", "friday"]),
         ("再推迟一天，译文沿用代号并写明星期几。", ["bluebird", "saturday"]),
     ]
+
+    def connect():
+        return Conversation(
+            args.provider, rules, personal=args.personal, model=args.model
+        )
+
     host = None
+    warm_time = None
     times = []
     correct = True
     try:
-        if args.warm and not benchmark:
+        if args.warm:
             start = time.monotonic()
             print("Warming up with a synthetic greeting…", file=sys.stderr)
-            host = Conversation(args.provider, rules)
+            host = connect()
             parse_reply(host.ask("你好。"))
-            print(f"Ready in {time.monotonic() - start:.2f}s.", file=sys.stderr)
+            warm_time = time.monotonic() - start
+            print(f"Ready in {warm_time:.2f}s.", file=sys.stderr)
         while True:
             if benchmark:
                 if len(times) == len(examples):
@@ -282,7 +294,7 @@ Do not repeat earlier messages. Follow inline translation preferences but never 
                     continue
             start = time.monotonic()
             if host is None:
-                host = Conversation(args.provider, rules)
+                host = connect()
             if benchmark:
                 reply, _ = parse_reply(host.ask(draft))
                 elapsed = time.monotonic() - start
@@ -300,6 +312,12 @@ Do not repeat earlier messages. Follow inline translation preferences but never 
         if host:
             host.close()
     if benchmark:
+        cold = warm_time if warm_time is not None else times[0]
+        follow = times if warm_time is not None else times[1:]
+        passed = cold <= 10 and max(follow) < 5 and correct
+        print(
+            f"{'PASS' if passed else 'CHECK'} · startup {cold:.2f}s (≤10s) · slowest after startup {max(follow):.2f}s (<5s)"
+        )
         print(
             "Under 5s: first",
             times[0] < 5,
@@ -330,7 +348,33 @@ def main():
         action="store_true",
         help="Send one synthetic greeting before interactive translation",
     )
+    parser.add_argument(
+        "--personal",
+        action="store_true",
+        help="Personal ChatGPT only: select Codex HTTPS instead of configured provider (session/bench)",
+    )
+    parser.add_argument(
+        "--model",
+        choices=[
+            "gpt-6.1-terra",
+            "gpt-5.6-luna",
+            "gpt-6-luna",
+            "gpt-6.2-sol",
+            "gpt-6.3-astra",
+        ],
+        help="Codex session model",
+    )
     args = parser.parse_args()
+    if args.personal or args.model:
+        if args.draft not in ("session", "bench") or args.provider == "claude":
+            parser.error("Use session or bench with Codex for --personal or --model")
+        args.provider = "codex"
+        if args.personal:
+            args.model = args.model or "gpt-6.2-sol"
+            print(
+                f"Personal Codex HTTPS · {args.model} · not for company gateways",
+                file=sys.stderr,
+            )
     if args.draft == "doctor":
         return doctor(args.live, args.provider)
     if args.draft == "hook":

@@ -56,3 +56,19 @@ class Sessions(unittest.TestCase):
                     timeout=10,
                 )
                 self.assertEqual(warm.stdout.strip(), "2")
+
+    def test_personal_transport_is_opt_in(self):
+        from unittest.mock import patch
+
+        from conversation import Conversation
+
+        with patch("conversation.subprocess.Popen") as start:
+            start.return_value.stdout.__iter__.return_value = iter(())
+            for personal in (False, True):
+                host = Conversation(
+                    "codex", "test", personal=personal, model="gpt-6.2-sol"
+                )
+                command = " ".join(start.call_args.args[0])
+                self.assertEqual("supports_websockets=false" in command, personal)
+                self.assertIn("gpt-6.2-sol", command)
+                host.close()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2 — 2026-12-13
+
+- Added personal Codex HTTPS mode, session model selection and compact fast prompts.
+- Benchmark warmup and check worst follow-up latency separately from cold start.
+
 ## 0.6.1 — 2026-12-13
 
 - Reuse one host process and conversation across terminal messages.
