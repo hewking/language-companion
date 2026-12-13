@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 — 2026-12-13
+
+- Reuse one host process and conversation across terminal messages.
+- Add /new and /clip, elapsed times and a three-turn context benchmark.
+- Test provider reuse and reset with both synthetic transports.
+
 ## 0.6.0 — 2026-12-13
 
 Combined delivery of the planned 0.3–0.6 features.

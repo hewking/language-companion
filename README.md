@@ -1,6 +1,12 @@
-# Language Companion 0.6.0
+# Language Companion 0.6.1
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
+
+## Persistent translation
+
+Use `./lc session --fast --copy --provider claude` or select `codex`. Add `--warm` to send a synthetic greeting at startup and wait for Ready before the first real draft. This uses one model call and moves the initial wait earlier. Enter a message per line. Within a session, terminology and earlier turns stay in one host conversation. Use /clip to translate the current clipboard, /new when switching topics or colleagues, and /quit to discard the thread. Do not mix unrelated or confidential conversations. Fast skips practice cards. Copy is optional. Leave the terminal open between messages.
+
+Run `./lc bench --provider claude` or `./lc bench --provider codex` to send three synthetic turns and check first-turn and follow-up latency separately. Timing includes process startup on the first turn and ends at the complete parsed reply. The check uses fast mode without clipboard or card writes. Keyword checks are approximate. No latency guarantee. Requires Claude Code streaming JSON support or Codex app-server. If unavailable, use the translator skill.
 
 ## One-pass check
 
@@ -26,7 +32,7 @@ Use a dollar prefix instead of slash in Codex. Thread replies require an existin
 
 ## Shell
 
-Run ./lc without arguments for consecutive drafts, /quit to exit. Each CLI translation starts a fresh host process in a temporary directory. Project-only settings may be unavailable. Real drafts use only the selected provider. Default is claude until a successful live check. Use --provider for a one-off override.
+Run ./lc without arguments for consecutive drafts, /quit to exit. Single-draft commands start fresh host processes. Interactive sessions reuse a single process and temporary workspace until reset. Project-only settings may be unavailable. Real drafts use only the selected provider. Default is claude until a successful live check. Use --provider for a one-off override.
 
 ```sh
 ./lc "我下午再确认一下"

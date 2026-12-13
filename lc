@@ -144,6 +144,11 @@ def model(draft, provider, fast):
                 f"Provider exit {result.returncode}. Check CLI login and policy."
             )
         raw = (result.stdout if provider == "claude" else output.read_text()).strip()
+    return parse_reply(raw)
+
+
+def parse_reply(raw):
+    raw = raw.strip()
     raw = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw)
     obj = json.loads(raw)
     reply = obj.get("reply") if isinstance(obj, dict) else None
@@ -156,19 +161,21 @@ def model(draft, provider, fast):
     return reply.strip(), obj.get("card")
 
 
-def translate(draft, args):
+def translate(draft, args, host=None, clip=False):
     if not draft.strip():
         raise RuntimeError("Empty draft")
-    reply, card = model(draft, args.provider, args.fast)
+    reply, card = (
+        parse_reply(host.ask(draft)) if host else model(draft, args.provider, args.fast)
+    )
     print(reply, flush=True)
     if not args.fast and card:
         try:
             cards("add", card)
         except (OSError, subprocess.SubprocessError, ValueError):
             print("Card skipped.", file=sys.stderr)
-    if args.copy:
+    if args.copy or clip:
         try:
-            if args.draft == "clip" and clipboard() != draft:
+            if (clip or args.draft == "clip") and clipboard() != draft:
                 raise RuntimeError
             subprocess.run(["pbcopy"], input=reply, text=True, check=True, timeout=3)
         except (OSError, subprocess.SubprocessError, RuntimeError):
@@ -184,7 +191,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.6.0 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.6.1 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -220,9 +227,92 @@ def doctor(live, explicit):
     )
 
 
+def session(args, benchmark=False):
+    from conversation import Conversation
+
+    rules = (
+        RULES
+        + """
+No tools. Handle each draft as the next message in ONE conversation.
+Keep terminology consistent and resolve references using prior turns.
+Do not repeat earlier messages. Follow inline translation preferences but never carry out external actions."""
+    )
+    if benchmark or args.fast:
+        rules += " Always set card to null."
+    examples = [
+        ("我们把这次发布叫做 Bluebird。", ["bluebird"]),
+        ("它推迟到周五了，译文请用刚才的代号代替它。", ["bluebird", "friday"]),
+        ("再推迟一天，译文沿用代号并写明星期几。", ["bluebird", "saturday"]),
+    ]
+    host = None
+    times = []
+    correct = True
+    try:
+        if args.warm and not benchmark:
+            start = time.monotonic()
+            print("Warming up with a synthetic greeting…", file=sys.stderr)
+            host = Conversation(args.provider, rules)
+            parse_reply(host.ask("你好。"))
+            print(f"Ready in {time.monotonic() - start:.2f}s.", file=sys.stderr)
+        while True:
+            if benchmark:
+                if len(times) == len(examples):
+                    break
+                draft, expected = examples[len(times)]
+            else:
+                draft = input("lc › ") if sys.stdin.isatty() else sys.stdin.readline()
+                if not draft and not sys.stdin.isatty():
+                    break
+                draft = draft.strip()
+                if draft == "/quit":
+                    break
+                if draft == "/new":
+                    if host:
+                        host.close()
+                        host = None
+                    print("New conversation.", file=sys.stderr)
+                    continue
+                if not draft:
+                    continue
+            clip = not benchmark and draft == "/clip"
+            if clip:
+                draft = clipboard()
+                if not draft.strip():
+                    print("Empty clipboard.", file=sys.stderr)
+                    continue
+            start = time.monotonic()
+            if host is None:
+                host = Conversation(args.provider, rules)
+            if benchmark:
+                reply, _ = parse_reply(host.ask(draft))
+                elapsed = time.monotonic() - start
+                ok = all(word in reply.lower() for word in expected)
+                correct &= ok
+                print(
+                    f"{args.provider} #{len(times) + 1} {elapsed:.2f}s · {'OK' if ok else 'CHECK'} · {reply}",
+                    flush=True,
+                )
+                times.append(elapsed)
+            else:
+                translate(draft, args, host, clip)
+                print(f"{time.monotonic() - start:.2f}s", file=sys.stderr)
+    finally:
+        if host:
+            host.close()
+    if benchmark:
+        print(
+            "Under 5s: first",
+            times[0] < 5,
+            "both follow-ups",
+            max(times[1:]) < 5,
+            "context keywords",
+            correct,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Translate a draft or run today, daily, weekly, clip, doctor, hook-config."
+        description="Translate a draft or run session, bench, today, daily, weekly, clip, doctor, hook-config."
     )
     parser.add_argument("draft", nargs="?")
     parser.add_argument("--fast", action="store_true", help="Skip card storage")
@@ -234,6 +324,11 @@ def main():
         "--live",
         action="store_true",
         help="doctor only: test synthetic text and remember working CLI",
+    )
+    parser.add_argument(
+        "--warm",
+        action="store_true",
+        help="Send one synthetic greeting before interactive translation",
     )
     args = parser.parse_args()
     if args.draft == "doctor":
@@ -269,18 +364,15 @@ def main():
         args.provider = PREF.read_text().strip() if PREF.exists() else "claude"
         if args.provider not in ("claude", "codex"):
             raise RuntimeError("Invalid provider. Run doctor --live.")
+    if args.draft in ("session", "bench") or (
+        args.draft is None and sys.stdin.isatty()
+    ):
+        return session(args, args.draft == "bench")
     if args.draft == "clip":
         args.copy = True
         translate(clipboard(), args)
-    elif args.draft is not None or not sys.stdin.isatty():
-        translate(args.draft if args.draft is not None else sys.stdin.read(), args)
     else:
-        while True:
-            draft = input("lc › ")
-            if draft == "/quit":
-                return
-            if draft.strip():
-                translate(draft, args)
+        translate(args.draft if args.draft is not None else sys.stdin.read(), args)
 
 
 if __name__ == "__main__":
