@@ -1,0 +1,6 @@
+.practice/
+build/
+__pycache__/
+.env*
+.DS_Store
+.claude/settings.local.json
