@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — 2026-12-13
+
+Combined delivery of the planned 0.3–0.6 features.
+
+- Added clipboard input, a text service adapter, Codex support and one-pass diagnostics.
+- Added continuous skill translation and opt-in dictionary-based Claude prompt capture.
+- Added a draft-only Slack thread skill with pasted-context fallback.
+- Added self-rated spaced recall, standup practice and seven-day reports.
+
 ## 0.2.0 — 2026-12-13
 
 - Added the lc terminal entry point with interactive and stdin translation, optional copy and fast mode.

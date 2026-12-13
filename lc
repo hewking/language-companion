@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Translate via Claude Code or practice offline using the translator skill's cards."""
+"""Translate via Claude Code or Codex or practice offline using the translator skill's cards."""
+
 import argparse
 import json
 import os
-from pathlib import Path
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 HELPER = ROOT / ".agents/skills/translator/scripts/cards.py"
@@ -19,57 +24,254 @@ secrets, business details or whole messages in card. Use null for card if unsure
 
 
 def cards(action, data=None):
-    result = subprocess.run([sys.executable, str(HELPER), action], cwd=ROOT,
-                            input=json.dumps(data), text=True, capture_output=True,
-                            check=True)
+    result = subprocess.run(
+        [sys.executable, str(HELPER), action],
+        cwd=ROOT,
+        input=json.dumps(data),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
     return json.loads(result.stdout or "null")
+
+
+PREF = ROOT / ".practice/provider"
+PHRASES = {
+    "排查": "look into an issue",
+    "跟进": "follow up on",
+    "复现": "reproduce an issue",
+    "调用链": "call flow",
+    "边界条件": "edge cases",
+    "重构": "refactor",
+    "回滚": "roll back",
+    "根因": "root cause",
+    "兼容": "maintain compatibility",
+    "确认一下": "double-check",
+    "有进展": "keep someone posted",
+    "暂时搁置": "put on hold",
+    "并发问题": "concurrency issue",
+    "优化性能": "improve performance",
+    "评估风险": "assess the risks",
+    "排除": "rule out",
+    "梳理": "walk through",
+}
+
+
+def hook():
+    try:
+        text = json.load(sys.stdin)["prompt"]
+        if not isinstance(text, str) or text.startswith(
+            ("/", "$", "Translate Chinese into")
+        ):
+            return
+        for cue, phrase in PHRASES.items():
+            if cue in text:
+                cards("add", {"cue": cue, "phrase": phrase})
+                break
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+        return
 
 
 def review(action):
     rows = cards(action)
     if not rows:
-        print("No cards yet. Translate a draft first.")
+        print("No cards due or available.")
+        return
+    if action == "weekly":
+        print(
+            f"Last 7 days · {len(rows)} expressions · {sum(r['uses'] for r in rows)} uses"
+        )
     for row in rows:
         if action == "daily":
             input(f"{row['cue']}  Say it in English, then press Enter: ")
         print(f"{row['cue']} → {row['phrase']}  ×{row['uses']}")
+        if action == "daily" and sys.stdin.isatty():
+            grade = input("[g]ood / [a]gain / Enter to skip: ").lower()
+            if grade in ("g", "a"):
+                cards(
+                    "grade",
+                    {
+                        "phrase": row["phrase"],
+                        "result": "good" if grade == "g" else "again",
+                    },
+                )
+    if action == "daily":
+        print("Give a 30-second standup using these expressions.")
+
+
+def model(draft, provider, fast):
+    prompt = RULES + " No tools. " + ("Always set card to null." if fast else "")
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp) / "answer"
+        cmd = (
+            [
+                "claude",
+                "-p",
+                "--no-session-persistence",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--output-format",
+                "text",
+            ]
+            if provider == "claude"
+            else [
+                "codex",
+                "exec",
+                "--sandbox",
+                "read-only",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "-o",
+                str(output),
+                "-",
+            ]
+        )
+        result = subprocess.run(
+            cmd,
+            input=prompt + "\n" + json.dumps({"draft": draft}, ensure_ascii=False),
+            cwd=tmp,
+            text=True,
+            capture_output=True,
+            timeout=180 if provider == "codex" else 60,
+            check=False,
+        )
+        if result.returncode:
+            error = (result.stderr + result.stdout).lower()
+            if any(x in error for x in ("not logged in", "401", "unauthorized")):
+                raise RuntimeError("Authentication unavailable")
+            raise RuntimeError(
+                f"Provider exit {result.returncode}. Check CLI login and policy."
+            )
+        raw = (result.stdout if provider == "claude" else output.read_text()).strip()
+    raw = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw)
+    obj = json.loads(raw)
+    reply = obj.get("reply") if isinstance(obj, dict) else None
+    if (
+        not isinstance(reply, str)
+        or not reply.strip()
+        or not all(c.isprintable() or c in "\n\t" for c in reply)
+    ):
+        raise ValueError
+    return reply.strip(), obj.get("card")
 
 
 def translate(draft, args):
     if not draft.strip():
-        raise ValueError("Empty draft")
-    prompt = RULES + (" Always set card to null." if args.fast else "")
-    with tempfile.TemporaryDirectory() as tmp:
-        result = subprocess.run(
-            ["claude", "-p", "--no-session-persistence", "--tools", "",
-             "--strict-mcp-config", "--output-format", "text"],
-            input=prompt + "\n" + json.dumps({"draft": draft}, ensure_ascii=False),
-            cwd=tmp, text=True, capture_output=True, timeout=60, check=True)
-    obj = json.loads(result.stdout)
-    reply = obj.get("reply") if isinstance(obj, dict) else None
-    if not isinstance(reply, str) or not reply.strip():
-        raise ValueError("Missing reply")
-    print(reply.strip(), flush=True)
-    if not args.fast and obj.get("card"):
+        raise RuntimeError("Empty draft")
+    reply, card = model(draft, args.provider, args.fast)
+    print(reply, flush=True)
+    if not args.fast and card:
         try:
-            cards("add", obj["card"])
+            cards("add", card)
         except (OSError, subprocess.SubprocessError, ValueError):
             print("Card skipped.", file=sys.stderr)
     if args.copy:
         try:
-            subprocess.run(["pbcopy"], input=reply.strip(), text=True, check=True, timeout=3)
-        except (OSError, subprocess.SubprocessError):
-            print("Copy failed. Use the printed reply.", file=sys.stderr)
+            if args.draft == "clip" and clipboard() != draft:
+                raise RuntimeError
+            subprocess.run(["pbcopy"], input=reply, text=True, check=True, timeout=3)
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            print(
+                "Clipboard changed or unavailable. Use printed reply.", file=sys.stderr
+            )
+
+
+def clipboard():
+    return subprocess.run(
+        ["pbpaste"], capture_output=True, text=True, check=True, timeout=3
+    ).stdout
+
+
+def doctor(live, explicit):
+    print("Language Companion 0.6.0 · Python", sys.version.split()[0], flush=True)
+    for tool in ("claude", "codex", "pbcopy", "pbpaste"):
+        print(tool, "found" if shutil.which(tool) else "missing")
+    if not all(
+        (ROOT / ".claude/skills" / name / "SKILL.md").is_file()
+        for name in ("translator", "thread-reply")
+    ):
+        raise RuntimeError("Missing Claude skill link")
+    subprocess.run([sys.executable, "-m", "unittest", "discover"], cwd=ROOT, check=True)
+    print("Offline tests passed. Desktop permissions and Slack not probed.", flush=True)
+    if not live:
+        return
+    for name in [explicit] if explicit else ["claude", "codex"]:
+        if not shutil.which(name):
+            continue
+        start = time.monotonic()
+        try:
+            reply, _ = model("我明天会跟进这个问题。", name, False)
+            if "tomorrow" not in reply.lower():
+                raise ValueError
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+            print(
+                name,
+                str(e) if isinstance(e, RuntimeError) else type(e).__name__,
+                flush=True,
+            )
+            continue
+        PREF.parent.mkdir(exist_ok=True)
+        PREF.write_text(name)
+        print(f"Selected {name} · {time.monotonic() - start:.1f}s · {reply}")
+        return
+    raise RuntimeError(
+        "No live provider passed. Use the translator skill in an existing session."
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("draft", nargs="?", help="Quoted draft, today or daily")
+    parser = argparse.ArgumentParser(
+        description="Translate a draft or run today, daily, weekly, clip, doctor, hook-config."
+    )
+    parser.add_argument("draft", nargs="?")
     parser.add_argument("--fast", action="store_true", help="Skip card storage")
-    parser.add_argument("--copy", action="store_true", help="Write reply to macOS clipboard")
+    parser.add_argument(
+        "--copy", action="store_true", help="Write reply to macOS clipboard"
+    )
+    parser.add_argument("--provider", choices=["claude", "codex"])
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="doctor only: test synthetic text and remember working CLI",
+    )
     args = parser.parse_args()
-    if args.draft in ("today", "daily"):
-        review(args.draft)
+    if args.draft == "doctor":
+        return doctor(args.live, args.provider)
+    if args.draft == "hook":
+        return hook()
+    if args.draft == "hook-config":
+        command = shlex.join([sys.executable, str(ROOT / "lc"), "hook"])
+        print(
+            json.dumps(
+                {
+                    "hooks": {
+                        "UserPromptSubmit": [
+                            {
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": command,
+                                        "timeout": 3,
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                },
+                indent=2,
+            )
+        )
+        return
+    if args.draft in ("today", "daily", "weekly"):
+        return review(args.draft)
+    if not args.provider:
+        args.provider = PREF.read_text().strip() if PREF.exists() else "claude"
+        if args.provider not in ("claude", "codex"):
+            raise RuntimeError("Invalid provider. Run doctor --live.")
+    if args.draft == "clip":
+        args.copy = True
+        translate(clipboard(), args)
     elif args.draft is not None or not sys.stdin.isatty():
         translate(args.draft if args.draft is not None else sys.stdin.read(), args)
     else:
@@ -87,11 +289,13 @@ if __name__ == "__main__":
         main()
     except (KeyboardInterrupt, EOFError):
         sys.exit(0)
-    except FileNotFoundError:
-        sys.exit("Command missing. Check your existing Claude Code installation.")
+    except RuntimeError as e:
+        sys.exit(str(e))
     except subprocess.TimeoutExpired:
-        sys.exit("Translation timed out.")
-    except subprocess.CalledProcessError as exc:
-        sys.exit(f"{Path(exc.cmd[0]).name} failed (exit {exc.returncode}). Check local setup.")
+        sys.exit("Command timed out.")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"{Path(e.cmd[0]).name} failed (exit {e.returncode}).")
     except (ValueError, OSError):
-        sys.exit("Invalid input or response. Check the draft and local setup.")
+        sys.exit(
+            "Missing command, invalid response or local I/O error. Run ./lc doctor --live"
+        )

@@ -1,43 +1,52 @@
-# Language Companion
+# Language Companion 0.6.0
 
-A terminal skill for short workplace replies and recall practice. Translation uses the model in your existing Codex or Claude Code session. The local Python helper only manages cards. No proxy URL or API key is needed by the helper.
+A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
 
-## CLI in v0.2.0
+## One-pass check
 
-Run from the repository root with existing Python 3.9+ and an approved Claude Code setup. No build or installation is required.
+From the checkout run `./lc doctor --live`. This checks skill files and runs isolated offline tests with mock clipboard and model commands. It then tries a fictional translation via Claude Code, followed by Codex only if needed. It saves the first working provider name under .practice. To restrict the probe append `--provider claude` or `--provider codex`. Allow up to 60 seconds for Claude and 180 seconds for Codex. Without --live the check stays offline.
+
+The probe never tests real clipboard contents, Slack, GUI permissions or hook installation. Host policies still apply. Decline any request for new privileges. If startup is slow or host credentials only work in a project session, use the skill below.
+
+## Fastest everyday workflow
+
+Open Claude Code in this checkout and enter `/translator session`. In Codex use `$translator session`. Send drafts as subsequent messages. Type stop to finish. Use session fast to skip storage. If discovery is unavailable ask the host to follow .agents/skills/translator/SKILL.md for this session. Use fictional data for your first run.
+
+| Command in Claude Code | Purpose |
+| --- | --- |
+| /translator check | Synthetic skill-only trial |
+| /translator 我会跟进这个问题 | Translate and extract a generic expression |
+| /translator review chat | Analyze visible user messages |
+| /translator daily | Interactive recall with corrections |
+| /translator weekly | Summarize seven days of usage |
+| /translator standup | Spoken practice prompts |
+| /thread-reply [thread permalink or excerpt] [intent] | Draft from one authorized Slack thread or supplied text |
+
+Use a dollar prefix instead of slash in Codex. Thread replies require an existing authorized MCP tool for links. They never post. Try a pasted excerpt first, e.g. `/thread-reply "Any update?" 我下午确认一下`.
+
+## Shell
+
+Run ./lc without arguments for consecutive drafts, /quit to exit. Each CLI translation starts a fresh host process in a temporary directory. Project-only settings may be unavailable. Real drafts use only the selected provider. Default is claude until a successful live check. Use --provider for a one-off override.
 
 ```sh
-./lc
-./lc --fast "我下午再确认一下。"
-./lc --copy "我会跟进这个问题。"
+./lc "我下午再确认一下"
+./lc --fast "I will check it later"
+./lc --copy "我会跟进"
+./lc clip
 ./lc today
 ./lc daily
+./lc weekly
 ```
 
-Enter one draft per line in interactive mode. Type `/quit` to exit. Use stdin or interactive input for sensitive drafts to avoid shell history. Use stdin for literal "today" or "daily". Each translation starts a new Claude Code process with text input, tools disabled, strict MCP configuration and session persistence disabled. It runs in a temporary directory, so project-only credentials may be unavailable. Existing host policies, hooks and provider logging can still apply. No token is read by the Python wrapper.
+Use stdin or interactive input to keep drafts out of shell history. Use stdin for literal command names. Copy writes to the clipboard. Clip explicitly reads the current clipboard and copies the reply if the source is unchanged. Both require existing clipboard access. Review all replies before pasting. Fast skips cards.
 
-By default a model-suggested generic expression is saved when available. Fast skips storage. Copy explicitly writes the reply to the clipboard. Nothing is sent to Slack. Today and daily work offline with the same cards as the skill. Daily asks you to recall an expression aloud before revealing it. Use the skill for feedback.
+## Optional integrations
 
-## Skill
+- Run ./lc hook-config to print an example UserPromptSubmit entry. Merge only the displayed hook into an approved project's existing Claude Code settings if permitted. Never overwrite other hooks. Remove that entry to disable. The command reads the submitted prompt in memory, matches at most one built-in Chinese phrase and saves only a fixed pair. No external calls. Unmatched prompts produce no card.
+- For an already permitted Automator text Quick Action with stdin and output replacement, use the absolute path to the service executable in this checkout. The shell must already see Python and the selected host. Test in a blank document. On failure or timeout it returns the input. Slack editor support varies. Skip this integration if any new permission is required.
 
-Use an approved checkout and an existing Python 3.9+ installation. Open a new Codex or Claude Code session in the repository root. In Codex try these prompts one at a time.
+## Storage and limits
 
-```text
-$translator fast 我下午再确认一下。
-$translator 我会跟进这个问题。
-$translator today
-$translator daily
-$translator review chat
-```
+.practice/cards.sqlite contains unencrypted expression pairs, daily counts and self-assessed schedules per checkout. Good advances by 1, 3, 7, 14 or 30 days. Again resets the expression to due. Daily shows up to three due cards. Weekly counts are usage, not proficiency. No raw transcript archive. Model-generated cards are filtered but may contain sensitive text. Only use approved data. Host logs, MCP, hooks and provider retention follow the existing host configuration. Codex uses ephemeral read-only execution, which does not guarantee external tools are disabled. Claude translation disables built-in tools and requests strict MCP configuration.
 
-In Claude Code replace the prefix with `/translator`. If discovery fails, ask the session to follow `.agents/skills/translator/SKILL.md` for your draft. Use fictional inputs first. If a permission prompt appears, decline it and use fast mode. Keep company data on approved systems.
-
-Fast mode skips the card helper. Normal explicit requests save a generalized cue and phrase when safe. Review chat uses only visible user turns. Daily quizzes up to three frequent expressions. Today uses the local calendar day. No scheduler or background collection.
-
-## Optional local build and smoke test
-
-From the repository root with make and Python already available, run `make test` then `./build/ec today`. This packages an executable Python zipapp and tests it with synthetic data in a temporary directory. It requires Python at runtime. The skill works directly from source without make or compilation.
-
-## Privacy
-
-Cards are unencrypted in `.practice/cards.sqlite` and ignored by Git. Each checkout has separate data. The helper rejects some risky inputs but cannot detect all sensitive material. Host chat history, model processing and retention remain subject to your existing configuration. No Slack access or direct gateway calls in this release.
+No build required. make test additionally builds the legacy build/ec Python helper. The offline tests use temporary storage.
