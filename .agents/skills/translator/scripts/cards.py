@@ -1,4 +1,4 @@
-"""Local recall cards for the English lab. Run from the lab root."""
+"""Local recall cards for Language Companion. Run from the repository root."""
 import argparse
 import datetime
 import json
@@ -13,7 +13,7 @@ def main():
     parser.add_argument("action", choices=["add", "today", "daily"])
     action = parser.parse_args().action
     if not pathlib.Path(".agents/skills/translator/SKILL.md").is_file():
-        parser.error("Run from the English lab root")
+        parser.error("Run from Language Companion root")
     if action == "add":
         card = json.load(sys.stdin)
         if (not isinstance(card, dict) or set(card) != {"cue", "phrase"}

@@ -1,8 +1,8 @@
-# English Complete
+# Language Companion
 
 A terminal skill for short workplace replies and recall practice. Translation uses the model in your existing Codex or Claude Code session. The local Python helper only manages cards. No proxy URL or API key is needed by the helper.
 
-## Try v0.1.0
+## Try v0.1.1
 
 Use an approved checkout and an existing Python 3.9+ installation. Open a new Codex or Claude Code session in the repository root. In Codex try these prompts one at a time.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 — 2026-12-13
+
+- Renamed the project to Language Companion. Existing translator commands and local cards remain compatible.
+
 ## 0.1.0 — 2026-12-13
 
 - Added quick translation, polishing and a fast mode without card writes.
