@@ -123,7 +123,7 @@ class Conversation:
         if not self.seq:
             self.rpc(
                 "initialize",
-                {"clientInfo": {"name": "language_companion", "version": "0.7.0"}},
+                {"clientInfo": {"name": "language_companion", "version": "0.8.0"}},
             )
             self.send({"method": "initialized"})
             self.thread = self.rpc(

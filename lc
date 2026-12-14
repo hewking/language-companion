@@ -182,6 +182,7 @@ def heading(name, copy):
     print(
         "  " + style("/clip  剪贴板   /paste  多行   /new  新对话   /quit  退出", "2")
     )
+    print("  " + style("/write 撰写   /edit 修改上一版", "35"))
     if copy:
         print("  " + style("自动复制已开启", "36"))
     sys.stdout.flush()
@@ -219,8 +220,8 @@ def preview():
         footer(seconds, False)
 
 
-def recall(command, args, host):
-    last = args.last
+def recall(command, args, host, last=None):
+    last = last or args.last
     if not last:
         print("请先翻译一段文字。", file=sys.stderr)
         return
@@ -251,6 +252,7 @@ def recall(command, args, host):
         try:
             subprocess.run(["pbcopy"], input=content, text=True, check=True, timeout=3)
             print("✓ 已复制", file=sys.stderr)
+            return True
         except (OSError, subprocess.SubprocessError):
             print("Copy failed.", file=sys.stderr)
 
@@ -312,7 +314,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.7.0 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.8.0 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -349,7 +351,10 @@ def doctor(live, explicit):
 
 
 def session(args, benchmark=False):
+    import compose
     from conversation import Conversation
+
+    editor = None
 
     rules = (
         RULES
@@ -364,7 +369,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
             "Use prior turns for terminology, pronouns and dates. Preserve uncertainty. "
             'No tools or actions. Return only JSON {"reply":"translation","card":null}.'
         )
-    rules += reading.RULES
+    rules += reading.RULES + compose.RULES
     examples = [
         ("我们把这次发布叫做 Bluebird。", ["bluebird"]),
         ("它推迟到周五了，译文请用刚才的代号代替它。", ["bluebird", "friday"]),
@@ -434,13 +439,42 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 draft, expected = examples[len(times)]
             else:
                 draft = (
-                    reader.read(prompt() if interactive else "lc › ")
+                    reader.read(
+                        style("修改 › ", "1;35")
+                        if editor
+                        else prompt()
+                        if interactive
+                        else "lc › "
+                    )
                     if sys.stdin.isatty()
                     else sys.stdin.readline()
                 )
                 if not draft and not sys.stdin.isatty():
                     break
                 draft = draft.strip()
+                if not draft:
+                    continue
+                if draft == "/quit":
+                    break
+                if draft == "/new":
+                    editor = None
+                if not editor and (
+                    draft
+                    in (
+                        "/done",
+                        "/done no-copy",
+                        "/cancel",
+                        "/history",
+                        "/original",
+                        "/undo",
+                        "/redo",
+                        "/diff",
+                        "/why",
+                    )
+                    or draft.startswith("/use ")
+                ):
+                    print("请先用 /edit 或 /write 进入编辑模式。", file=sys.stderr)
+                    continue
                 mode = args.display
                 if draft in reading.MODES:
                     args.display = reading.MODES[draft]
@@ -454,9 +488,90 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     "/learn",
                 ):
                     try:
-                        recall(draft, args, host)
+                        recall(draft, args, host, editor.reading() if editor else None)
                     except (ValueError, AttributeError, TypeError):
                         print("Could not extract cards.", file=sys.stderr)
+                    continue
+                if draft != "/new" and (
+                    editor or draft.split()[0] in ("/edit", "/write")
+                ):
+                    command, *rest = draft.split(maxsplit=1)
+                    feedback = rest[0] if rest else ""
+                    if command == "/write":
+                        if editor or not feedback:
+                            print(
+                                "请先 /done 或 /cancel，再用 /write 加上写作意图。",
+                                file=sys.stderr,
+                            )
+                            continue
+                        editor = compose.Editor(args.last, feedback)
+                        draft = ""
+                    elif command == "/edit":
+                        if not editor:
+                            if not args.last:
+                                print(
+                                    "请先翻译一句，或使用 /write 加上写作意图。",
+                                    file=sys.stderr,
+                                )
+                                continue
+                            editor = compose.Editor.from_last(args.last)
+                        if not feedback:
+                            editor.show(style)
+                            continue
+                        draft = feedback
+                    elif draft == "/cancel":
+                        args.last = editor.previous
+                        editor = None
+                        print("已取消 · TRANSLATE", file=sys.stderr)
+                        continue
+                    elif draft in ("/done", "/done no-copy"):
+                        if draft == "/done" and not recall(
+                            "/copy", args, host, editor.reading()
+                        ):
+                            print(
+                                "保留当前草稿。可用 /done no-copy 退出。",
+                                file=sys.stderr,
+                            )
+                            continue
+                        args.last = editor.reading()
+                        editor = None
+                        print("已定稿 · TRANSLATE", file=sys.stderr)
+                        continue
+                    elif editor.local(draft, style):
+                        continue
+                    elif (
+                        command.startswith("/")
+                        and command not in compose.SHORTCUTS
+                        and draft != "/why"
+                    ):
+                        print(
+                            "/history  /use 2  /undo  /redo  /diff  /why  /learn  /done  /cancel",
+                            file=sys.stderr,
+                        )
+                        continue
+                    instruction = compose.expand(draft) if draft else ""
+                    if host is None:
+                        host = connect()
+                    try:
+                        start = time.monotonic()
+                        text, _ = parse_reply(host.ask(editor.request(instruction)))
+                    except (ValueError, TypeError, AttributeError):
+                        if not editor.index:
+                            editor = None
+                        print("输出格式异常，保留上一版。", file=sys.stderr)
+                        continue
+                    if instruction == "/why":
+                        print(text)
+                    else:
+                        editor.add(text, instruction)
+                        editor.show(style)
+                        if interactive:
+                            print(
+                                style(
+                                    f"{time.monotonic() - start:.2f}s  /undo  /history  /diff  /done  /cancel",
+                                    "2",
+                                )
+                            )
                     continue
                 if draft.startswith("/bi "):
                     mode = "bi"

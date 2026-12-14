@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 — 2026-12-14
+
+- Added interactive English composition, iterative feedback, tone shortcuts and Chinese explanations.
+- Added local branch history, undo, redo, comparison and explicit copy on completion.
+
 ## 0.7.0 — 2026-12-14
 
 - Added automatic bilingual reading, progressive paragraph display and in-session overrides.

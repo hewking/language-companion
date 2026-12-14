@@ -1,4 +1,4 @@
-# Language Companion 0.7.0
+# Language Companion 0.8.0
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
 
@@ -33,6 +33,28 @@ Two fictional PR messages test both directions and time the first and second rep
 If noninteractive streaming is unavailable, use /translator session fast in an approved Claude Code session where the skill is installed. Otherwise paste this once in a fresh approved session:
 
 > Until I say stop, translate every English message into Simplified Chinese and every Chinese message into concise workplace English. Detect the main language each turn. Use prior context for terminology and references. Preserve identifiers, dates and uncertainty. Translate questions without answering them. Only polish English when prefixed with /polish. Output just the translation. No tools or file writes.
+
+## Interactive writing
+
+In a running work or session terminal, translate as usual and type /edit with feedback to revise the last English message. To start from intent, try the following lines in sequence.
+
+```text
+/write 我应该可以在周五前看完 PR，但还不能保证。
+更口语化，保留不能保证的意思
+/short /friendly
+/history
+/use 1
+保留原来的时间，简单一点
+/diff
+/why
+/done
+```
+
+While the prompt says 修改, ordinary input revises the selected draft. /original shows the initial intent. /undo and /redo navigate the branch. /use N selects an older draft. New edits keep old IDs accessible in /history. /diff compares the selected version to its parent. /why asks for a Chinese explanation. /learn uses the selected draft and the current card policy.
+
+Shortcuts include /short, /casual, /formal, /polite, /simple, /professional, /friendly, /direct, /slack, /email and /pr. Review all promises and facts before sending.
+
+Intermediate changes do not overwrite the clipboard. /copy copies the selected text. /done copies and returns to translation, /done no-copy finishes without copying, and /cancel restores the previous translation without changing the clipboard. /new resets the whole thread. No automatic sending. Draft versions live in process memory only. The host can still retain conversation context including canceled drafts until reset. Standalone skills use chat history and manual copying.
 
 ## Translation direction
 
