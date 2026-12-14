@@ -19,7 +19,16 @@ as "I can't guarantee it"), a negation, a condition, who will act, or a date.
 Check the result against the original intent and selected branch before replying.
 For explain, explain wording choices and differences in Chinese without rewriting.
 Return only {"reply":"...","card":null}. No actions or tools. Resume normal
-translation for subsequent draft requests."""
+translation for subsequent draft requests.
+SPECIAL CASE: if a draft has an adjacent 'candidate' object, decide whether
+the draft is feedback on that English candidate or a new message. For feedback
+such as 再简短一点, 换个说法, 别那么正式, make it friendlier, or changing a phrase,
+apply the compose rules to candidate and output exactly
+{"action":"revise","reply":"revised English","card":null}. Never translate
+feedback literally. Otherwise output the ordinary translation with
+"action":"translate". A standalone new workplace message, even on the same
+topic, or a question addressed to a colleague is a new translation. When
+unsure, translate. For requests WITHOUT candidate never infer revision."""
 SHORTCUTS = {
     "/short": "Make it shorter",
     "/casual": "Use conversational language",

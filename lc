@@ -155,7 +155,7 @@ def model(draft, provider, fast):
     return parse_reply(raw)
 
 
-def parse_reply(raw):
+def parse_reply(raw, *, with_action=False):
     raw = raw.strip()
     raw = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw)
     obj = json.loads(raw)
@@ -168,7 +168,8 @@ def parse_reply(raw):
         or not all(c.isprintable() or c in "\n\t" for c in reply)
     ):
         raise ValueError
-    return reply.strip(), obj.get("card")
+    parsed = reply.strip(), obj.get("card")
+    return (parsed, obj.get("action")) if with_action else parsed
 
 
 def style(text, code):
@@ -182,7 +183,12 @@ def heading(name, copy):
     print(
         "  " + style("/clip  剪贴板   /paste  多行   /new  新对话   /quit  退出", "2")
     )
-    print("  " + style("/write 撰写   /edit 修改上一版", "35"))
+    print(
+        "  "
+        + style(
+            "直接说修改意见或输入新消息   /edit 强制修改   /translate 强制翻译", "35"
+        )
+    )
     if copy:
         print("  " + style("自动复制已开启", "36"))
     sys.stdout.flush()
@@ -257,7 +263,7 @@ def recall(command, args, host, last=None):
             print("Copy failed.", file=sys.stderr)
 
 
-def translate(draft, args, host=None, clip=False, mode=None):
+def translate(draft, args, host=None, clip=False, mode=None, prepared=None):
     if not draft.strip():
         raise RuntimeError("Empty draft")
     request = "/polish " + draft if args.polish else draft
@@ -270,7 +276,7 @@ def translate(draft, args, host=None, clip=False, mode=None):
             request = sources
             if interactive:
                 progress = reading.Progress(sources, style)
-    reply, card = (
+    reply, card = prepared or (
         parse_reply(host.ask(request, progress.feed if progress else None))
         if host
         else model(request, args.provider, args.fast)
@@ -314,7 +320,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.8.0 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.9.0 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -440,7 +446,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
             else:
                 draft = (
                     reader.read(
-                        style("修改 › ", "1;35")
+                        style("修改或翻译 › ", "1;35")
                         if editor
                         else prompt()
                         if interactive
@@ -492,19 +498,82 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     except (ValueError, AttributeError, TypeError):
                         print("Could not extract cards.", file=sys.stderr)
                     continue
-                if draft != "/new" and (
-                    editor or draft.split()[0] in ("/edit", "/write")
+                prepared = None
+                forced = draft.startswith("/translate ")
+                if forced:
+                    draft = draft[len("/translate ") :].strip()
+                    if not draft:
+                        continue
+                start = time.monotonic()
+                if (
+                    not forced
+                    and not args.polish
+                    and not draft.startswith("/")
+                    and (editor or args.last)
+                    and not ("\n" in draft or len(draft) > 600)
                 ):
+                    candidate = editor or compose.Editor.from_last(args.last)
+                    if len(candidate.current) + len(candidate.intent) <= 6000:
+                        context = candidate.request(draft)["compose"]
+                        context.pop("action")
+                        context.pop("instruction")
+                        try:
+                            raw = host.ask({"draft": draft, "candidate": context})
+                            prepared, action = parse_reply(raw, with_action=True)
+                        except (ValueError, TypeError, AttributeError):
+                            print("未能解析回复，保留上一版。", file=sys.stderr)
+                            continue
+                        if action == "revise":
+                            editor = candidate
+                            editor.add(prepared[0], draft)
+                            editor.show(style)
+                            if interactive:
+                                print(
+                                    style(
+                                        f"{time.monotonic() - start:.2f}s  /undo  /history  /diff",
+                                        "2",
+                                    )
+                                )
+                            if args.copy:
+                                recall("/copy", args, host, editor.reading())
+                            continue
+                if (
+                    not forced
+                    and draft.split()[0] in compose.SHORTCUTS
+                    and not editor
+                    and args.last
+                ):
+                    editor = compose.Editor.from_last(args.last)
+                if not forced and (
+                    draft.split()[0] in ("/edit", "/write")
+                    or (
+                        editor
+                        and draft.startswith("/")
+                        and draft.split()[0]
+                        not in (
+                            "/new",
+                            "/clip",
+                            "/bi",
+                            "/paste",
+                            "/en",
+                            "/zh",
+                            "/polish",
+                        )
+                    )
+                ):
+                    previous_index = editor.index if editor else None
                     command, *rest = draft.split(maxsplit=1)
                     feedback = rest[0] if rest else ""
                     if command == "/write":
-                        if editor or not feedback:
+                        if not feedback:
                             print(
-                                "请先 /done 或 /cancel，再用 /write 加上写作意图。",
+                                "请在 /write 后面加上写作意图。",
                                 file=sys.stderr,
                             )
                             continue
-                        editor = compose.Editor(args.last, feedback)
+                        editor = compose.Editor(
+                            editor.reading() if editor else args.last, feedback
+                        )
                         draft = ""
                     elif command == "/edit":
                         if not editor:
@@ -538,6 +607,8 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                         print("已定稿 · TRANSLATE", file=sys.stderr)
                         continue
                     elif editor.local(draft, style):
+                        if args.copy and editor.index != previous_index:
+                            recall("/copy", args, host, editor.reading())
                         continue
                     elif (
                         command.startswith("/")
@@ -565,6 +636,8 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     else:
                         editor.add(text, instruction)
                         editor.show(style)
+                        if args.copy:
+                            recall("/copy", args, host, editor.reading())
                         if interactive:
                             print(
                                 style(
@@ -573,10 +646,10 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                                 )
                             )
                     continue
-                if draft.startswith("/bi "):
+                if not forced and draft.startswith("/bi "):
                     mode = "bi"
                     draft = draft[4:].strip()
-                manual = draft == "/paste"
+                manual = not forced and draft == "/paste"
                 if manual:
                     print(
                         "Paste text, then enter /end on its own line.", file=sys.stderr
@@ -590,9 +663,9 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     draft = "\n".join(lines).strip()
                     if not draft:
                         continue
-                elif draft == "/quit":
+                elif not forced and draft == "/quit":
                     break
-                elif draft == "/new":
+                elif not forced and draft == "/new":
                     args.last = None
                     if host:
                         host.close()
@@ -601,13 +674,14 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     continue
                 if not draft:
                     continue
-            clip = not benchmark and not manual and draft == "/clip"
+            clip = not benchmark and not forced and not manual and draft == "/clip"
             if clip:
                 draft = clipboard()
                 if not draft.strip():
                     print("Empty clipboard.", file=sys.stderr)
                     continue
-            start = time.monotonic()
+            if benchmark or not prepared:
+                start = time.monotonic()
             if host is None:
                 host = connect()
             if benchmark:
@@ -621,7 +695,8 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 )
                 times.append(elapsed)
             else:
-                copied = translate(draft, args, host, clip, mode)
+                copied = translate(draft, args, host, clip, mode, prepared)
+                editor = None
                 if interactive:
                     footer(time.monotonic() - start, copied)
                 else:

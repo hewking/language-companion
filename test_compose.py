@@ -42,12 +42,16 @@ class Editing(unittest.TestCase):
 import json,sys,os
 for line in sys.stdin:
     data=json.loads(json.loads(line)['message']['content'])
-    if 'compose' in data:
+    action='translate'
+    if 'candidate' in data and data['draft'] in ('再简短点','更礼貌'):
+        reply=data['candidate']['current']+' revised'
+        action='revise'
+    elif 'compose' in data:
         c=data['compose']
         reply={'write':'Draft','explain':'解释','revise':c['current']+' revised'}[c['action']]
     else:
         reply='Translation'
-    print(json.dumps(dict(type='result',result=json.dumps(dict(reply=reply)))),flush=True)
+    print(json.dumps(dict(type='result',result=json.dumps(dict(reply=reply,action=action)))),flush=True)
 """)
             cli.chmod(0o700)
             copy = root / "pbcopy"
@@ -55,7 +59,7 @@ for line in sys.stdin:
             copy.chmod(0o700)
             result = subprocess.run(
                 ["./lc", "session", "--provider", "claude", "--fast", "--copy"],
-                input="原文\n/edit 改一下\n再简短点\n/why\n/diff\n/undo\n/done\n再简短点\n/write 新草稿\n/cancel\n/copy\n/quit\n",
+                input="原文\n更礼貌\n再简短点\n/why\n/diff\n/undo\n明天开会\n/edit 改一下\n/translate 再简短点\n/write 新草稿\n/cancel\n/copy\n/quit\n",
                 env=dict(
                     os.environ,
                     PATH=tmp + os.pathsep + os.environ["PATH"],
@@ -71,5 +75,15 @@ for line in sys.stdin:
             self.assertIn("+ Translation revised revised", result.stdout)
             self.assertEqual(
                 (root / "log").read_text().splitlines(),
-                ["Translation", "Translation revised", "Translation", "Translation"],
+                [
+                    "Translation",
+                    "Translation revised",
+                    "Translation revised revised",
+                    "Translation revised",
+                    "Translation",
+                    "Translation revised",
+                    "Translation",
+                    "Draft",
+                    "Translation",
+                ],
             )

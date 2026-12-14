@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — 2026-12-14
+
+- Detect revision feedback and new messages in a single model turn.
+- Copy each revised draft and selected version when --copy is active.
+- Keep /edit and /translate for explicit intent, with optional /done.
+
 ## 0.8.0 — 2026-12-14
 
 - Added interactive English composition, iterative feedback, tone shortcuts and Chinese explanations.
