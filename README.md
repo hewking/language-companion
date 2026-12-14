@@ -1,6 +1,10 @@
-# Language Companion 0.6.4
+# Language Companion 0.6.5
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
+
+## Terminal layout
+
+Try `./lc --preview` offline. Interactive sessions label your draft and emphasize the translation in the terminal foreground. Times of five seconds or more use amber. Copy confirmation appears only after a successful write. Use `--no-color` or set NO_COLOR=1 for plain text. Piped translations and clipboard content stay free of styling.
 
 ## Company Claude Code
 

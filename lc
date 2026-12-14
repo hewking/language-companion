@@ -165,6 +165,52 @@ def parse_reply(raw):
     return reply.strip(), obj.get("card")
 
 
+def style(text, code):
+    if not sys.stdout.isatty() or os.getenv("NO_COLOR") or os.getenv("TERM") == "dumb":
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+def heading(name, copy):
+    print("\n  " + style("Language Companion", "1") + "  " + style(name, "36"))
+    print("  " + style("/clip  剪贴板   /new  新对话   /quit  退出", "2"))
+    if copy:
+        print("  " + style("自动复制已开启", "36"))
+    sys.stdout.flush()
+
+
+def prompt():
+    return "\n" + style("你 › ", "1;36")
+
+
+def show_reply(reply):
+    print("\n" + style("译文", "1;32"))
+    print("\n".join("  " + style(line, "1") for line in reply.splitlines()), flush=True)
+
+
+def footer(seconds, copied):
+    time_label = style(f"{seconds:.2f}s", "33" if seconds >= 5 else "2")
+    print(
+        "  " + time_label + ("   " + style("✓ 已复制", "32") if copied else ""),
+        flush=True,
+    )
+
+
+def preview():
+    heading("演示 · 不调用模型", False)
+    for draft, reply, seconds in [
+        (
+            "Could you review this PR before Friday?",
+            "你能在周五前看一下这个 PR 吗？",
+            2.34,
+        ),
+        ("可以，我今天下午看。", "Sure, I’ll take a look this afternoon.", 3.12),
+    ]:
+        print(prompt() + draft)
+        show_reply(reply)
+        footer(seconds, False)
+
+
 def translate(draft, args, host=None, clip=False):
     if not draft.strip():
         raise RuntimeError("Empty draft")
@@ -174,7 +220,12 @@ def translate(draft, args, host=None, clip=False):
         if host
         else model(request, args.provider, args.fast)
     )
-    print(reply, flush=True)
+    interactive = host is not None and sys.stdin.isatty() and sys.stdout.isatty()
+    if interactive:
+        show_reply(reply)
+    else:
+        print(reply, flush=True)
+    copied = False
     if not args.fast and card:
         try:
             cards("add", card)
@@ -185,10 +236,12 @@ def translate(draft, args, host=None, clip=False):
             if (clip or args.draft == "clip") and clipboard() != draft:
                 raise RuntimeError
             subprocess.run(["pbcopy"], input=reply, text=True, check=True, timeout=3)
+            copied = True
         except (OSError, subprocess.SubprocessError, RuntimeError):
             print(
                 "Clipboard changed or unavailable. Use printed reply.", file=sys.stderr
             )
+    return copied
 
 
 def clipboard():
@@ -198,7 +251,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.6.4 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.6.5 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -270,6 +323,12 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
     warm_time = None
     times = []
     correct = True
+    interactive = not benchmark and sys.stdin.isatty() and sys.stdout.isatty()
+    if interactive:
+        heading(
+            "Claude Code · Work" if args.draft == "work" else args.provider.title(),
+            args.copy,
+        )
     try:
         if args.draft == "work":
             print(
@@ -307,7 +366,11 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     break
                 draft, expected = examples[len(times)]
             else:
-                draft = input("lc › ") if sys.stdin.isatty() else sys.stdin.readline()
+                draft = (
+                    input(prompt() if interactive else "lc › ")
+                    if sys.stdin.isatty()
+                    else sys.stdin.readline()
+                )
                 if not draft and not sys.stdin.isatty():
                     break
                 draft = draft.strip()
@@ -341,8 +404,11 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 )
                 times.append(elapsed)
             else:
-                translate(draft, args, host, clip)
-                print(f"{time.monotonic() - start:.2f}s", file=sys.stderr)
+                copied = translate(draft, args, host, clip)
+                if interactive:
+                    footer(time.monotonic() - start, copied)
+                else:
+                    print(f"{time.monotonic() - start:.2f}s", file=sys.stderr)
     finally:
         if host:
             host.close()
@@ -407,7 +473,17 @@ def main():
     parser.add_argument(
         "--learn", action="store_true", help="work only: allow local expression cards"
     )
+    parser.add_argument(
+        "--no-color", action="store_true", help="Disable terminal styling"
+    )
+    parser.add_argument(
+        "--preview", action="store_true", help="Preview the terminal layout offline"
+    )
     args = parser.parse_args()
+    if args.no_color:
+        os.environ["NO_COLOR"] = "1"
+    if args.preview:
+        return preview()
     if args.draft == "work":
         if (
             args.provider == "codex"

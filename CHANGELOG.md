@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5 — 2026-12-14
+
+- Separate interactive input, translated text and timing with labels and terminal colors.
+- Add offline preview, plain mode and clipboard success feedback.
+
 ## 0.6.4 — 2026-12-13
 
 - Added work mode pinned to the existing Claude Code executable and caller directory.
