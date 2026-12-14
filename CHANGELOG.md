@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 — 2026-12-14
+
+- Added automatic bilingual reading, progressive paragraph display and in-session overrides.
+- Added local comparison, selective clipboard commands and explicit expression extraction.
+
 ## 0.6.6 — 2026-12-14
 
 - Group multiline terminal pastes into one translation, including CRLF and Unicode separators.

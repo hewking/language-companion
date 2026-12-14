@@ -25,6 +25,7 @@ class Conversation:
                 "claude",
                 "-p",
                 "--verbose",
+                "--include-partial-messages",
                 "--input-format",
                 "stream-json",
                 "--output-format",
@@ -98,13 +99,21 @@ class Conversation:
                     raise RuntimeError(f"Host rejected {method}")
                 return event["result"]
 
-    def ask(self, draft):
-        self.deadline = time.monotonic() + (30 if self.work else 180)
-        text = json.dumps({"draft": draft}, ensure_ascii=False)
+    def ask(self, draft, stream=None):
+        self.deadline = time.monotonic() + (
+            30 if self.work and isinstance(draft, str) else 180
+        )
+        text = json.dumps(
+            draft if isinstance(draft, dict) else {"draft": draft}, ensure_ascii=False
+        )
         if self.provider == "claude":
             self.send({"type": "user", "message": {"role": "user", "content": text}})
             while True:
                 event = self.next_event()
+                if stream and event.get("type") == "stream_event":
+                    delta = event.get("event", {}).get("delta", {})
+                    if delta.get("type") == "text_delta":
+                        stream(delta["text"])
                 if event.get("type") == "result":
                     if event.get("is_error"):
                         raise RuntimeError(
@@ -114,7 +123,7 @@ class Conversation:
         if not self.seq:
             self.rpc(
                 "initialize",
-                {"clientInfo": {"name": "language_companion", "version": "0.6.6"}},
+                {"clientInfo": {"name": "language_companion", "version": "0.7.0"}},
             )
             self.send({"method": "initialized"})
             self.thread = self.rpc(
@@ -136,6 +145,8 @@ class Conversation:
             params = event.get("params", {})
             if params.get("threadId") != self.thread:
                 continue
+            if stream and event.get("method") == "item/agentMessage/delta":
+                stream(params["delta"])
             item = params.get("item", {})
             if (
                 event.get("method") == "item/completed"

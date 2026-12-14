@@ -8,7 +8,12 @@ from pathlib import Path
 source = sys.stdin.buffer.read()
 try:
     result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve().with_name("lc")), "--fast"],
+        [
+            sys.executable,
+            str(Path(__file__).resolve().with_name("lc")),
+            "--fast",
+            "--translation-only",
+        ],
         input=source,
         capture_output=True,
         timeout=25,

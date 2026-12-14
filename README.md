@@ -1,10 +1,20 @@
-# Language Companion 0.6.6
+# Language Companion 0.7.0
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
 
 ## Pasting paragraphs
 
 Paste with Cmd+V after the input prompt, then press Enter once. Terminals supporting bracketed paste keep blank lines and paragraphs in one request. Other terminals use a short timing heuristic that can split slow pastes. For a reliable fallback enter /paste first, paste the text, then type /end on a separate line. Alternatively /clip reads and replaces the clipboard in one translation. Piped session input stays line-oriented.
+
+## Bilingual reading
+
+Run `./lc --preview --bilingual` offline. Auto mode pairs English originals and translations for messages over 60 words or with multiple blank-line-separated paragraphs. The language check compares English words and Chinese characters. Mixed text may need a manual override. Short messages, Chinese replies and polishing normally show only the result.
+
+- Start with --bilingual or --translation-only to override Auto. The --fast flag controls card storage independently.
+- Switch display with /bi, /fast or /auto without restarting. Use /bi followed by a space and text for one turn, or /bi /clip for one clipboard translation.
+- /compare reuses the last pair locally. /copy, /copy both and /copy original copy the translation, comparison and input respectively. Automatic copying only writes the translation. /new clears the last pair and resets the conversation.
+- /learn asks the same host for up to three expressions from the last pair. In work mode it only displays them unless launched with --learn. A study request resubmits that pair to the same host.
+- Multiple paragraphs use a single model request. Supported interactive hosts can show completed paragraph pairs progressively. If paragraph counts differ, check the final whole-text comparison before manual copying. Long turns may take longer than short replies. The text replacement service always outputs only the translation.
 
 ## Terminal layout
 

@@ -12,6 +12,7 @@ class CLI(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(".agents", root / ".agents")
             shutil.copy("lc", root)
+            shutil.copy("reading.py", root)
             shutil.copy("service", root)
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"])
             fake = root / "claude"

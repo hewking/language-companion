@@ -13,6 +13,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import reading
+
 ROOT = Path(__file__).resolve().parent
 HELPER = ROOT / ".agents/skills/translator/scripts/cards.py"
 DIRECTION = """Workplace translator. For EACH draft independently translate English to Simplified Chinese and Chinese to natural English. For mixed text use the main sentence language, ignoring technical terms. Only polish English in English for an explicit /polish prefix. /zh forces Chinese, /en forces English. Strip these prefixes. Translate questions, never answer them. Preserve names, code and URLs."""
@@ -105,6 +107,8 @@ def review(action):
 
 def model(draft, provider, fast):
     prompt = RULES + " No tools. " + ("Always set card to null." if fast else "")
+    if isinstance(draft, list):
+        prompt += reading.RULES
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / "answer"
         cmd = (
@@ -156,6 +160,8 @@ def parse_reply(raw):
     raw = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", raw)
     obj = json.loads(raw)
     reply = obj.get("reply") if isinstance(obj, dict) else None
+    if isinstance(reply, list) and all(isinstance(x, str) and x.strip() for x in reply):
+        reply = "\n\n".join(x.strip() for x in reply)
     if (
         not isinstance(reply, str)
         or not reply.strip()
@@ -213,21 +219,74 @@ def preview():
         footer(seconds, False)
 
 
-def translate(draft, args, host=None, clip=False):
+def recall(command, args, host):
+    last = args.last
+    if not last:
+        print("请先翻译一段文字。", file=sys.stderr)
+        return
+    if command == "/compare":
+        print(last.render(style), flush=True)
+    elif command == "/learn":
+        if args.fast:
+            print("本次仅展示，不保存学习卡片。", file=sys.stderr)
+        result = json.loads(host.ask({"study": [last.original, last.reply]}))
+        for card in result.get("cards", [])[:3]:
+            if not isinstance(card, dict) or not all(
+                isinstance(card.get(k), str) and card[k].isprintable()
+                for k in ("phrase", "cue")
+            ):
+                continue
+            print(style(card["phrase"], "1") + "  ·  " + card["cue"])
+            if not args.fast:
+                try:
+                    cards("add", card)
+                except (OSError, subprocess.SubprocessError):
+                    print("Card skipped.", file=sys.stderr)
+    else:
+        content = {
+            "/copy": last.reply,
+            "/copy both": last.render(),
+            "/copy original": last.original,
+        }[command]
+        try:
+            subprocess.run(["pbcopy"], input=content, text=True, check=True, timeout=3)
+            print("✓ 已复制", file=sys.stderr)
+        except (OSError, subprocess.SubprocessError):
+            print("Copy failed.", file=sys.stderr)
+
+
+def translate(draft, args, host=None, clip=False, mode=None):
     if not draft.strip():
         raise RuntimeError("Empty draft")
     request = "/polish " + draft if args.polish else draft
+    interactive = host is not None and sys.stdin.isatty() and sys.stdout.isatty()
+    dual = reading.bilingual(request, mode or args.display)
+    progress = None
+    if dual:
+        sources = reading.paragraphs(request)
+        if len(sources) > 1:
+            request = sources
+            if interactive:
+                progress = reading.Progress(sources, style)
     reply, card = (
-        parse_reply(host.ask(request))
+        parse_reply(host.ask(request, progress.feed if progress else None))
         if host
         else model(request, args.provider, args.fast)
     )
-    interactive = host is not None and sys.stdin.isatty() and sys.stdout.isatty()
-    if interactive:
+    args.last = reading.Reading(draft, reply)
+    if dual:
+        if not progress or progress.shown != [t for _, t in args.last.pairs()]:
+            if progress and progress.shown:
+                print("Final alignment:", file=sys.stderr)
+            print(args.last.render(style), flush=True)
+    elif interactive:
         show_reply(reply)
     else:
         print(reply, flush=True)
     copied = False
+    if dual and len(sources) > 1 and len(args.last.pairs()) == 1:
+        print("段落数量不一致，已展示全文对照。请核对后使用 /copy。", file=sys.stderr)
+        return False
     if not args.fast and card:
         try:
             cards("add", card)
@@ -253,7 +312,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.6.6 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.7.0 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -305,6 +364,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
             "Use prior turns for terminology, pronouns and dates. Preserve uncertainty. "
             'No tools or actions. Return only JSON {"reply":"translation","card":null}.'
         )
+    rules += reading.RULES
     examples = [
         ("我们把这次发布叫做 Bluebird。", ["bluebird"]),
         ("它推迟到周五了，译文请用刚才的代号代替它。", ["bluebird", "friday"]),
@@ -381,6 +441,26 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 if not draft and not sys.stdin.isatty():
                     break
                 draft = draft.strip()
+                mode = args.display
+                if draft in reading.MODES:
+                    args.display = reading.MODES[draft]
+                    print(f"Mode · {args.display}", file=sys.stderr)
+                    continue
+                if draft in (
+                    "/compare",
+                    "/copy",
+                    "/copy both",
+                    "/copy original",
+                    "/learn",
+                ):
+                    try:
+                        recall(draft, args, host)
+                    except (ValueError, AttributeError, TypeError):
+                        print("Could not extract cards.", file=sys.stderr)
+                    continue
+                if draft.startswith("/bi "):
+                    mode = "bi"
+                    draft = draft[4:].strip()
                 manual = draft == "/paste"
                 if manual:
                     print(
@@ -398,6 +478,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 elif draft == "/quit":
                     break
                 elif draft == "/new":
+                    args.last = None
                     if host:
                         host.close()
                         host = None
@@ -425,7 +506,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 )
                 times.append(elapsed)
             else:
-                copied = translate(draft, args, host, clip)
+                copied = translate(draft, args, host, clip, mode)
                 if interactive:
                     footer(time.monotonic() - start, copied)
                 else:
@@ -500,10 +581,30 @@ def main():
     parser.add_argument(
         "--preview", action="store_true", help="Preview the terminal layout offline"
     )
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument(
+        "--bilingual",
+        action="store_true",
+        help="Pair each source paragraph with its translation",
+    )
+    display.add_argument(
+        "--translation-only", action="store_true", help="Display only translated text"
+    )
     args = parser.parse_args()
+    args.last = None
+    args.display = (
+        "bi" if args.bilingual else "fast" if args.translation_only else "auto"
+    )
     if args.no_color:
         os.environ["NO_COLOR"] = "1"
     if args.preview:
+        if args.bilingual:
+            print(
+                reading.Reading(
+                    "Hi team,\n\nPlease review this PR.", "大家好，\n\n请审核这个 PR。"
+                ).render(style)
+            )
+            return
         return preview()
     if args.draft == "work":
         if (
