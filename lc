@@ -173,7 +173,9 @@ def style(text, code):
 
 def heading(name, copy):
     print("\n  " + style("Language Companion", "1") + "  " + style(name, "36"))
-    print("  " + style("/clip  剪贴板   /new  新对话   /quit  退出", "2"))
+    print(
+        "  " + style("/clip  剪贴板   /paste  多行   /new  新对话   /quit  退出", "2")
+    )
     if copy:
         print("  " + style("自动复制已开启", "36"))
     sys.stdout.flush()
@@ -251,7 +253,7 @@ def clipboard():
 
 
 def doctor(live, explicit):
-    print("Language Companion 0.6.5 · Python", sys.version.split()[0], flush=True)
+    print("Language Companion 0.6.6 · Python", sys.version.split()[0], flush=True)
     for tool in ("claude", "codex", "pbcopy", "pbpaste"):
         print(tool, "found" if shutil.which(tool) else "missing")
     if not all(
@@ -324,6 +326,11 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
     times = []
     correct = True
     interactive = not benchmark and sys.stdin.isatty() and sys.stdout.isatty()
+    reader = None
+    if sys.stdin.isatty() and not benchmark:
+        from terminal_input import DraftReader
+
+        reader = DraftReader()
     if interactive:
         heading(
             "Claude Code · Work" if args.draft == "work" else args.provider.title(),
@@ -367,16 +374,30 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                 draft, expected = examples[len(times)]
             else:
                 draft = (
-                    input(prompt() if interactive else "lc › ")
+                    reader.read(prompt() if interactive else "lc › ")
                     if sys.stdin.isatty()
                     else sys.stdin.readline()
                 )
                 if not draft and not sys.stdin.isatty():
                     break
                 draft = draft.strip()
-                if draft == "/quit":
+                manual = draft == "/paste"
+                if manual:
+                    print(
+                        "Paste text, then enter /end on its own line.", file=sys.stderr
+                    )
+                    lines = []
+                    while True:
+                        line = input()
+                        if line == "/end":
+                            break
+                        lines.append(line)
+                    draft = "\n".join(lines).strip()
+                    if not draft:
+                        continue
+                elif draft == "/quit":
                     break
-                if draft == "/new":
+                elif draft == "/new":
                     if host:
                         host.close()
                         host = None
@@ -384,7 +405,7 @@ Do not repeat earlier messages or carry over the output language. Never carry ou
                     continue
                 if not draft:
                     continue
-            clip = not benchmark and draft == "/clip"
+            clip = not benchmark and not manual and draft == "/clip"
             if clip:
                 draft = clipboard()
                 if not draft.strip():

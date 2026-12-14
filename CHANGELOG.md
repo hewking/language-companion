@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.6 — 2026-12-14
+
+- Group multiline terminal pastes into one translation, including CRLF and Unicode separators.
+- Add a manual /paste block ending with /end and terminal regression tests.
+
 ## 0.6.5 — 2026-12-14
 
 - Separate interactive input, translated text and timing with labels and terminal colors.

@@ -1,6 +1,10 @@
-# Language Companion 0.6.5
+# Language Companion 0.6.6
 
 A terminal translator and two project skills sharing local practice cards. Requires Python 3.9+ and an existing approved Claude Code or Codex setup. No package installation, direct proxy token, admin access or background service required.
+
+## Pasting paragraphs
+
+Paste with Cmd+V after the input prompt, then press Enter once. Terminals supporting bracketed paste keep blank lines and paragraphs in one request. Other terminals use a short timing heuristic that can split slow pastes. For a reliable fallback enter /paste first, paste the text, then type /end on a separate line. Alternatively /clip reads and replaces the clipboard in one translation. Piped session input stays line-oriented.
 
 ## Terminal layout
 
